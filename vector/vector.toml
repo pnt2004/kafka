@@ -38,6 +38,7 @@ route.valid = '!exists(.parse_error)'
 
 [sinks.elasticsearch_out]
 type = "elasticsearch"
+acknowledgements.enabled = true
 inputs = ["route_valid.valid"]
 endpoints = ["http://elasticsearch:9200"]
 api_version = "v8"
