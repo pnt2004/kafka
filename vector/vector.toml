@@ -1,0 +1,55 @@
+[sources.kafka_in]
+type = "kafka"
+bootstrap_servers = "kafka:9092"
+group_id = "vector-es-group-v2"
+topics = ["app-logs"]
+auto_offset_reset = "earliest"
+
+[transforms.parse_log]
+type = "remap"
+inputs = ["kafka_in"]
+source = '''
+raw = string!(.message)
+outer, err = parse_json(raw)
+if err == null {
+  ts = outer."@timestamp"
+  if exists(outer.log) && is_string(outer.log) {
+    inner, inner_err = parse_json(outer.log)
+    if inner_err == null {
+      . = inner
+    } else {
+      .parse_error = true
+      .raw_message = outer.log
+    }
+  } else {
+    . = outer
+  }
+  ."@timestamp" = ts
+  .event_id = uuid_v4()
+} else {
+  .parse_error = true
+  .raw_message = raw
+}
+'''
+[transforms.route_valid]
+type = "route"
+inputs = ["parse_log"]
+route.valid = '!exists(.parse_error)'
+
+[sinks.elasticsearch_out]
+type = "elasticsearch"
+inputs = ["route_valid.valid"]
+endpoints = ["http://elasticsearch:9200"]
+api_version = "v8"
+mode = "bulk"
+bulk.index = "app-logs-%F"
+id_key = "event_id"
+batch.max_events = 500
+batch.timeout_secs = 2
+
+[sinks.dlq_out]
+type = "kafka"
+inputs = ["route_valid._unmatched"]
+bootstrap_servers = "kafka:9092"
+topic = "app-logs-dlq"
+encoding.codec = "json"
